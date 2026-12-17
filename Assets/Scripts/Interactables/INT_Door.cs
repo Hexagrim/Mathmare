@@ -29,9 +29,9 @@ public class INT_Door : Interactables
         Outline.enabled = false;
     }
 
-    public override void Use()
+    public override void OnUse()
     {
-        base.Use();
+        base.OnUse();
         if (!canUse) return;
         StartCoroutine(UseCooldown());
         if (Anim.GetCurrentAnimatorStateInfo(0).IsName("DoorClose"))

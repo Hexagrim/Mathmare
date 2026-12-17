@@ -27,9 +27,9 @@ public class INT_QPaper :Interactables
         base.StopLooking();
         Outline.SetActive(false);
     }
-    public override void Use()
+    public override void OnUse()
     {
-        base.Use();
+        base.OnUse();
         qpManager.MakePapers(new QPaperReq[]
         {
             Paper1,
