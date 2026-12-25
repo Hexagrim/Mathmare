@@ -180,7 +180,6 @@ public class PickupScript : MonoBehaviour
             heldObjRoot.transform.position = player.transform.position;
         }
 
-        // Re-enable collisions for all colliders under the root object
         Collider[] objColliders = heldObj.GetComponentsInChildren<Collider>();
         Collider playerCollider = player.GetComponent<Collider>();
         foreach (Collider col in objColliders)
@@ -190,7 +189,6 @@ public class PickupScript : MonoBehaviour
 
         heldObj.layer = 0;
         Vector3 localScale = heldObjRoot.transform.localScale;
-        // Unparent the root node (sets parent to null)
         heldObjRoot.transform.parent = null;
         heldObjRoot.transform.localScale = localScale;
 
