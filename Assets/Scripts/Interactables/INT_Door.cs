@@ -8,8 +8,6 @@ public class INT_Door : Interactables
     public Animator Anim;
     PlayerMovement player;
 
-    public bool canUse;
-
     protected override void Start()
     {
         base.Start();
