@@ -1,5 +1,11 @@
 {
   "dependencies": {
+    "com.cakeslice.outline-effect": {
+      "version": "file:C:/Users/Acer/Downloads/Outline-Effect-2.1.1",
+      "depth": 0,
+      "source": "local",
+      "dependencies": {}
+    },
     "com.cqf.urpvolumetricfog": {
       "version": "https://github.com/CristianQiu/Unity-URP-Volumetric-Light.git",
       "depth": 0,

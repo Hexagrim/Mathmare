@@ -1,21 +1,25 @@
 using System;
+using Unity.VisualScripting;
 using UnityEngine;
 
 public class INT_Lock : Interactables
 {
     public bool locked = true;
     public Interactables connectedInt;
-    Outline Outline;
+
+    public Outline Ol,Ol1;
 
     protected override void Start()
     {
 
         base.Start();
         locked = true;
-        Outline = GetComponent<Outline>();
-        Outline.enabled = false;
+
+        Ol.enabled = false;
+        
         connectedInt.canUse = false;
     }
+
     public override void OnUse()
     {
 
@@ -27,26 +31,36 @@ public class INT_Lock : Interactables
         Destroy(this, 0.1f);
 
     }
+
     public override void Look()
     {
         base.Look();
-        Outline.enabled = true;
+        Ol.enabled = true;
+
     }
+
     public override void StopLooking()
     {
         base.StopLooking();
-        Outline.enabled = false;
+
+        Ol.enabled = false;
     }
 
     void Unlock()
     {
         locked = false;
         connectedInt.canUse = true;
-        Outline.enabled = false;
+        Ol.enabled = false;
+        
     }
 
     public override void Use()
     {
         base.Use();
     }
+    private void Update()
+    {
+        Ol1.enabled = Ol.isActiveAndEnabled;
+    }
+
 }
