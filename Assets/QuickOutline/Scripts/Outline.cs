@@ -23,79 +23,52 @@ public class Outline : MonoBehaviour
     public Mode OutlineMode
     {
         get => outlineMode;
-        set
-        {
-            outlineMode = value;
-            needsUpdate = true;
-        }
+        set { outlineMode = value; UpdateProperties(); }
     }
 
     public Color OutlineColor
     {
         get => outlineColor;
-        set
-        {
-            outlineColor = value;
-            needsUpdate = true;
-        }
+        set { outlineColor = value; UpdateProperties(); }
     }
 
     public float OutlineWidth
     {
         get => outlineWidth;
-        set
-        {
-            outlineWidth = value;
-            needsUpdate = true;
-        }
+        set { outlineWidth = value; UpdateProperties(); }
     }
 
-    private Renderer[] renderers;
-
-    private Material outlineMaskMaterial;
-    private Material outlineFillMaterial;
+    private Material maskMaterial;
+    private Material fillMaterial;
 
     private readonly Dictionary<Renderer, Material[]> originalMaterials = new();
-    private readonly List<Mesh> createdMeshes = new();
+    private readonly List<Mesh> generatedMeshes = new();
 
-    private bool needsUpdate;
     private bool initialized;
+    private bool applied;
 
     private void Awake()
     {
-        renderers = GetComponentsInChildren<Renderer>(true);
+        Material mask = Resources.Load<Material>("Materials/OutlineMask");
+        Material fill = Resources.Load<Material>("Materials/OutlineFill");
 
-        outlineMaskMaterial = Instantiate(
-            Resources.Load<Material>("Materials/OutlineMask")
-        );
-
-        outlineFillMaterial = Instantiate(
-            Resources.Load<Material>("Materials/OutlineFill")
-        );
-
-        if (outlineMaskMaterial == null || outlineFillMaterial == null)
+        if (mask == null || fill == null)
         {
-            Debug.LogError("QuickOutline: Missing OutlineMask or OutlineFill material in Resources/Materials.", this);
+            Debug.LogError("QuickOutline: Missing outline materials in Resources/Materials.", this);
             enabled = false;
             return;
         }
 
-        outlineMaskMaterial.name = "OutlineMask (Instance)";
-        outlineFillMaterial.name = "OutlineFill (Instance)";
+        maskMaterial = Instantiate(mask);
+        fillMaterial = Instantiate(fill);
 
-        CacheOriginalMaterials();
+        maskMaterial.name = "OutlineMask (Instance)";
+        fillMaterial.name = "OutlineFill (Instance)";
+
         PrepareMeshes();
 
         initialized = true;
-        needsUpdate = true;
-    }
-
-    private void CacheOriginalMaterials()
-    {
-        foreach (Renderer renderer in renderers)
-        {
-            originalMaterials[renderer] = renderer.sharedMaterials;
-        }
+        UpdateProperties();
     }
 
     private void PrepareMeshes()
@@ -106,15 +79,16 @@ public class Outline : MonoBehaviour
                 continue;
 
             Mesh mesh = Instantiate(filter.sharedMesh);
-            mesh.name = filter.sharedMesh.name + " (Outline Instance)";
+            mesh.name = filter.sharedMesh.name + " (Outline Runtime)";
 
             filter.sharedMesh = mesh;
-            createdMeshes.Add(mesh);
+            generatedMeshes.Add(mesh);
 
             if (mesh.normals == null || mesh.normals.Length != mesh.vertexCount)
                 mesh.RecalculateNormals();
 
-            mesh.SetUVs(3, SmoothNormals(mesh));
+            mesh.SetUVs(3, CalculateSmoothNormals(mesh));
+
             CombineSubmeshes(mesh, filter.GetComponent<Renderer>());
         }
 
@@ -124,10 +98,10 @@ public class Outline : MonoBehaviour
                 continue;
 
             Mesh mesh = Instantiate(renderer.sharedMesh);
-            mesh.name = renderer.sharedMesh.name + " (Outline Instance)";
+            mesh.name = renderer.sharedMesh.name + " (Outline Runtime)";
 
             renderer.sharedMesh = mesh;
-            createdMeshes.Add(mesh);
+            generatedMeshes.Add(mesh);
 
             mesh.uv4 = new Vector2[mesh.vertexCount];
 
@@ -135,7 +109,7 @@ public class Outline : MonoBehaviour
         }
     }
 
-    private List<Vector3> SmoothNormals(Mesh mesh)
+    private List<Vector3> CalculateSmoothNormals(Mesh mesh)
     {
         Vector3[] vertices = mesh.vertices;
         Vector3[] normals = mesh.normals;
@@ -144,20 +118,18 @@ public class Outline : MonoBehaviour
 
         for (int i = 0; i < vertices.Length; i++)
         {
-            if (!groups.TryGetValue(vertices[i], out List<int> indices))
+            if (!groups.TryGetValue(vertices[i], out List<int> group))
             {
-                indices = new List<int>();
-                groups.Add(vertices[i], indices);
+                group = new List<int>();
+                groups.Add(vertices[i], group);
             }
 
-            indices.Add(i);
+            group.Add(i);
         }
 
-        Vector3[] smoothNormals = new Vector3[vertices.Length];
+        Vector3[] smoothNormals = (Vector3[])normals.Clone();
 
-        Array.Copy(normals, smoothNormals, normals.Length);
-
-        foreach (var group in groups.Values)
+        foreach (List<int> group in groups.Values)
         {
             if (group.Count <= 1)
                 continue;
@@ -184,56 +156,52 @@ public class Outline : MonoBehaviour
         if (mesh.subMeshCount > renderer.sharedMaterials.Length)
             return;
 
-        int originalSubmeshes = mesh.subMeshCount;
+        int originalSubmeshCount = mesh.subMeshCount;
 
-        int[] triangles = mesh.triangles;
+        mesh.subMeshCount++;
 
-        mesh.subMeshCount = originalSubmeshes + 1;
-        mesh.SetTriangles(triangles, originalSubmeshes, false);
+        mesh.SetTriangles(mesh.triangles, originalSubmeshCount, false);
     }
 
     private void OnEnable()
     {
-        if (!initialized)
+        if (!initialized || applied)
             return;
+
+        ApplyMaterials();
+    }
+
+    private void ApplyMaterials()
+    {
+        Renderer[] renderers = GetComponentsInChildren<Renderer>(true);
 
         foreach (Renderer renderer in renderers)
         {
-            if (renderer == null)
-                continue;
+            if (!originalMaterials.ContainsKey(renderer))
+                originalMaterials.Add(renderer, renderer.sharedMaterials);
 
             Material[] materials = renderer.sharedMaterials;
 
-            if (materials.Length >= 2 &&
-                materials[materials.Length - 2] == outlineMaskMaterial &&
-                materials[materials.Length - 1] == outlineFillMaterial)
-                continue;
+            Material[] updated = new Material[materials.Length + 2];
 
-            Material[] newMaterials = new Material[materials.Length + 2];
+            Array.Copy(materials, updated, materials.Length);
 
-            Array.Copy(materials, newMaterials, materials.Length);
+            updated[updated.Length - 2] = maskMaterial;
+            updated[updated.Length - 1] = fillMaterial;
 
-            newMaterials[newMaterials.Length - 2] = outlineMaskMaterial;
-            newMaterials[newMaterials.Length - 1] = outlineFillMaterial;
-
-            renderer.sharedMaterials = newMaterials;
+            renderer.sharedMaterials = updated;
         }
 
-        needsUpdate = true;
+        applied = true;
+        UpdateProperties();
     }
 
-    private void Update()
+    private void UpdateProperties()
     {
-        if (!needsUpdate)
+        if (!initialized || maskMaterial == null || fillMaterial == null)
             return;
 
-        needsUpdate = false;
-        UpdateMaterialProperties();
-    }
-
-    private void UpdateMaterialProperties()
-    {
-        outlineFillMaterial.SetColor("_OutlineColor", outlineColor);
+        fillMaterial.SetColor("_OutlineColor", outlineColor);
 
         switch (outlineMode)
         {
@@ -261,44 +229,37 @@ public class Outline : MonoBehaviour
 
     private void SetMode(CompareFunction mask, CompareFunction fill, float width)
     {
-        outlineMaskMaterial.SetFloat("_ZTest", (float)mask);
-        outlineFillMaterial.SetFloat("_ZTest", (float)fill);
-        outlineFillMaterial.SetFloat("_OutlineWidth", width);
+        maskMaterial.SetFloat("_ZTest", (float)mask);
+        fillMaterial.SetFloat("_ZTest", (float)fill);
+        fillMaterial.SetFloat("_OutlineWidth", width);
     }
 
     private void OnDisable()
     {
-        if (!initialized)
+        if (!applied)
             return;
 
-        foreach (Renderer renderer in renderers)
+        foreach (var pair in originalMaterials)
         {
-            if (renderer == null || !originalMaterials.ContainsKey(renderer))
-                continue;
-
-            renderer.sharedMaterials = originalMaterials[renderer];
+            if (pair.Key != null)
+                pair.Key.sharedMaterials = pair.Value;
         }
+
+        applied = false;
     }
 
     private void OnDestroy()
     {
-        if (outlineMaskMaterial != null)
-            Destroy(outlineMaskMaterial);
-
-        if (outlineFillMaterial != null)
-            Destroy(outlineFillMaterial);
-
-        foreach (Mesh mesh in createdMeshes)
+        foreach (Mesh mesh in generatedMeshes)
         {
             if (mesh != null)
                 Destroy(mesh);
         }
 
-        createdMeshes.Clear();
-    }
+        if (maskMaterial != null)
+            Destroy(maskMaterial);
 
-    private void OnValidate()
-    {
-        needsUpdate = true;
+        if (fillMaterial != null)
+            Destroy(fillMaterial);
     }
 }
